@@ -23,7 +23,11 @@
     </section>
 
     <section class="card auth-card">
-      <h2 id="auth-title">Sign in</h2>
+      <div class="portal-tabs" role="tablist" aria-label="Choose portal">
+        <button type="button" role="tab" id="tab-citizen" class="portal-tab" aria-selected="true">👤 Citizen</button>
+        <button type="button" role="tab" id="tab-admin" class="portal-tab" aria-selected="false">🛠️ Admin</button>
+      </div>
+      <h2 id="auth-title">Citizen sign in</h2>
       <p id="auth-message" class="message" role="status" aria-live="polite"></p>
 
       <form id="auth-form" novalidate>
@@ -39,6 +43,10 @@
         <label id="password-row"><span id="password-label">Password</span>
           <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
         </label>
+        <label id="admin-code-row" hidden>Admin access code
+          <input id="auth-admin-code" type="password" autocomplete="off" maxlength="100">
+        </label>
+        <p id="admin-code-hint" class="hint" hidden>Ask the project owner for this code. Without it the account is created as a citizen.</p>
         <p id="password-hint" class="hint" hidden>At least 8 characters with uppercase, lowercase, a number and a symbol (e.g. Civic@2026).</p>
         <button id="auth-submit" class="btn btn-primary btn-block" type="submit">Sign in</button>
       </form>
@@ -49,7 +57,6 @@
         <button type="button" class="link" id="link-resend" hidden>Resend code</button>
         <button type="button" class="link" id="link-signin" hidden>Back to sign in</button>
       </div>
-      <p class="admin-note">🛠️ <b>Admins</b> sign in here too. Accounts in the admin group open the Admin dashboard automatically.</p>
     </section>
   </main>
 

@@ -46,7 +46,13 @@ input[readonly] { background: #f1f4f4; }
 .auth-card { max-width: 420px; width: 100%; justify-self: center; }
 .auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: .8rem; }
 .message { min-height: 1.2rem; font-size: .9rem; }
-.admin-note { margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
+.portal-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; background: #eef3f2; padding: .3rem;
+  border-radius: 11px; margin-bottom: 1.1rem; }
+.portal-tab { border: 0; background: none; padding: .55rem; border-radius: 8px; font: inherit; font-weight: 600;
+  color: var(--muted); cursor: pointer; }
+.portal-tab[aria-selected="true"] { background: #fff; color: var(--brand-dark); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.auth-card.admin .portal-tab[aria-selected="true"] { color: #92400e; }
+.auth-card.admin h2 { color: #92400e; }
 
 /* app pages */
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: .8rem 1.5rem;
