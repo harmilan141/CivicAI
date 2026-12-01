@@ -52,12 +52,10 @@ frontend/          index.html (sign-in), citizen.html, admin.html, app.js, style
 infra/backend/     app.py: the Lambda function (all API routes)
 infra/template.yaml  CloudFormation template for the whole stack
 scripts/           deploy.sh / destroy.sh: optional one-command setup and removal
-docs/              AWS-SETUP-GUIDE.md (manual console setup), VIVA-NOTES.md
 ```
 
 ## Setup
 
-- **Step by step in the AWS console:** [docs/AWS-SETUP-GUIDE.md](docs/AWS-SETUP-GUIDE.md)
 - **Automatic (AWS CloudShell):**
   ```bash
   git clone https://github.com/harmilan141/CivicAI.git && cd CivicAI && bash scripts/deploy.sh
