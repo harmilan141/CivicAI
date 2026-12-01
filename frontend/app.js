@@ -1,0 +1,453 @@
+// CivicAI frontend: plain JavaScript, no build step.
+// Sign-in talks directly to Amazon Cognito; everything else goes to our API Gateway + Lambda backend.
+
+const CFG = window.CIVICAI_CONFIG || {};
+const API = String(CFG.apiUrl || "").replace(/\/+$/, "");
+const SESSION_KEY = "civicai-session";
+const CATEGORIES = [
+  "Pothole / Road Damage", "Garbage / Waste", "Water Leak / Flooding", "Streetlight / Electrical",
+  "Fallen Tree / Vegetation", "Graffiti / Vandalism", "Stray Animals", "Other"
+];
+const DEPARTMENTS = [
+  "Roads & Public Works", "Sanitation", "Water & Drainage", "Electrical", "Parks & Horticulture",
+  "Public Property", "Animal Control", "General Administration"
+];
+const STATUSES = ["Submitted", "In Progress", "Resolved", "Rejected"];
+
+// ---------------------------------------------------------------- helpers
+const $ = id => document.getElementById(id);
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function toast(message, kind = "info") {
+  let box = $("toasts");
+  if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+  const t = document.createElement("div");
+  t.className = `toast toast-${kind}`;
+  t.textContent = message;
+  box.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+function when(iso) {
+  return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+
+function statusBadge(status) {
+  return `<span class="badge badge-${esc(status).toLowerCase().replace(/\s+/g, "-")}">${esc(status)}</span>`;
+}
+
+function options(list, selected) {
+  return list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
+}
+
+// ---------------------------------------------------------------- session (this browser tab only)
+function decodeJwt(token) {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(decodeURIComponent(escape(atob(part))));
+  } catch { return {}; }
+}
+
+function getSession() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+    if (s && s.exp * 1000 > Date.now()) return s;
+  } catch { /* ignore */ }
+  sessionStorage.removeItem(SESSION_KEY);
+  return null;
+}
+
+function saveSession(idToken) {
+  const c = decodeJwt(idToken);
+  const groups = c["cognito:groups"] || [];
+  const s = { token: idToken, exp: c.exp, email: c.email, name: c.name || "", admin: groups.includes("admins") };
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  return s;
+}
+
+function signOut() { sessionStorage.removeItem(SESSION_KEY); location.replace("index.html"); }
+
+function requirePage(adminPage) {
+  const s = getSession();
+  if (!s) { location.replace("index.html"); return null; }
+  if (adminPage && !s.admin) { location.replace("citizen.html"); return null; }
+  $("who").textContent = s.name || s.email;
+  $("sign-out").addEventListener("click", signOut);
+  return s;
+}
+
+// ---------------------------------------------------------------- talking to AWS
+async function cognito(action, body) {
+  if (!CFG.region || !CFG.clientId) throw new Error("config.js is not filled in yet.");
+  const res = await fetch(`https://cognito-idp.${CFG.region}.amazonaws.com/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-amz-json-1.1",
+               "X-Amz-Target": `AWSCognitoIdentityProviderService.${action}` },
+    body: JSON.stringify({ ClientId: CFG.clientId, ...body })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || "Request failed.");
+    err.code = String(data.__type || "").split("#").pop();
+    throw err;
+  }
+  return data;
+}
+
+async function api(path, options = {}) {
+  const s = getSession();
+  const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}),
+                    ...(s ? { Authorization: s.token } : {}) };
+  const res = await fetch(API + path, { ...options, headers });
+  if (res.status === 401) { signOut(); throw new Error("Session expired. Please sign in again."); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.message || `Request failed (${res.status}).`);
+  return data;
+}
+
+async function siteIsOn() {
+  if (!API) return true;
+  const res = await fetch(`${API}/site`, { cache: "no-store" });
+  return (await res.json().catch(() => ({}))).on !== false;
+}
+
+// ---------------------------------------------------------------- sign-in page
+function initAuthPage() {
+  const existing = getSession();
+  if (existing) { location.replace(existing.admin ? "admin.html" : "citizen.html"); return; }
+
+  let mode = "signin";
+  const email = $("auth-email"), password = $("auth-password"), code = $("auth-code"), name = $("auth-name");
+  const say = (msg, bad = false) => { $("auth-message").textContent = msg; $("auth-message").classList.toggle("bad", bad); };
+
+  const MODES = {
+    signin:  { title: "Sign in", button: "Sign in", name: false, code: false, password: "Password" },
+    signup:  { title: "Create your account", button: "Create account", name: true, code: false, password: "Choose a password" },
+    verify:  { title: "Verify your email", button: "Verify", name: false, code: true, password: null },
+    forgot:  { title: "Reset password", button: "Send reset code", name: false, code: false, password: null },
+    reset:   { title: "Choose a new password", button: "Reset password", name: false, code: true, password: "New password" }
+  };
+
+  function setMode(next, message = "", bad = false) {
+    mode = next;
+    const m = MODES[next];
+    $("auth-title").textContent = m.title;
+    $("auth-submit").textContent = m.button;
+    $("name-row").hidden = !m.name;
+    $("code-row").hidden = !m.code;
+    $("password-row").hidden = !m.password;
+    $("password-label").textContent = m.password || "";
+    $("password-hint").hidden = !["signup", "reset"].includes(next);
+    password.autocomplete = next === "signin" ? "current-password" : "new-password";
+    email.readOnly = next === "verify" || next === "reset";
+    $("link-signup").hidden = next !== "signin";
+    $("link-forgot").hidden = next !== "signin";
+    $("link-resend").hidden = !["verify", "reset"].includes(next);
+    $("link-signin").hidden = next === "signin";
+    password.value = ""; code.value = "";
+    say(message, bad);
+  }
+
+  async function sendVerifyCode() {
+    const r = await cognito("ResendConfirmationCode", { Username: email.value.trim() });
+    const to = r.CodeDeliveryDetails?.Destination;
+    say(`We sent a 6-digit code${to ? " to " + to : ""}. Check spam/junk too.`);
+  }
+
+  $("link-signup").onclick = () => setMode("signup");
+  $("link-forgot").onclick = () => setMode("forgot");
+  $("link-signin").onclick = () => { email.readOnly = false; setMode("signin"); };
+  $("link-resend").onclick = async () => {
+    try {
+      if (mode === "verify") await sendVerifyCode();
+      else { await cognito("ForgotPassword", { Username: email.value.trim() }); say("A new reset code was sent. Use the newest one."); }
+    } catch (e) { say(e.message, true); }
+  };
+
+  $("auth-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const btn = $("auth-submit");
+    const user = email.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user)) { say("Enter a valid email address.", true); return; }
+    btn.disabled = true;
+    try {
+      if (mode === "signin") {
+        try {
+          const r = await cognito("InitiateAuth", { AuthFlow: "USER_PASSWORD_AUTH",
+            AuthParameters: { USERNAME: user, PASSWORD: password.value } });
+          if (r.ChallengeName) throw new Error("Please ask the administrator to finish setting up this account.");
+          const s = saveSession(r.AuthenticationResult.IdToken);
+          if (!s.admin && !(await siteIsOn())) {
+            sessionStorage.removeItem(SESSION_KEY);
+            throw new Error("CivicAI is switched OFF by the administrator right now.");
+          }
+          location.replace(s.admin ? "admin.html" : "citizen.html");
+        } catch (e) {
+          if (e.code === "UserNotConfirmedException") {
+            setMode("verify");
+            await sendVerifyCode().catch(() => say("Enter the code from your email, or press Resend code."));
+            return;
+          }
+          if (e.code === "NotAuthorizedException") throw new Error("Wrong email or password.");
+          throw e;
+        }
+      } else if (mode === "signup") {
+        const r = await cognito("SignUp", { Username: user, Password: password.value,
+          UserAttributes: [{ Name: "email", Value: user }, { Name: "name", Value: name.value.trim() }] });
+        const to = r.CodeDeliveryDetails?.Destination;
+        setMode("verify", `We sent a 6-digit code${to ? " to " + to : ""}. Check spam/junk too.`);
+      } else if (mode === "verify") {
+        await cognito("ConfirmSignUp", { Username: user, ConfirmationCode: code.value.trim() });
+        email.readOnly = false;
+        setMode("signin", "Email verified! Now sign in.");
+      } else if (mode === "forgot") {
+        await cognito("ForgotPassword", { Username: user });
+        setMode("reset", "If this email is registered, a reset code is on its way. Check spam/junk too.");
+      } else if (mode === "reset") {
+        await cognito("ConfirmForgotPassword", { Username: user, ConfirmationCode: code.value.trim(),
+          Password: password.value });
+        email.readOnly = false;
+        setMode("signin", "Password changed. Sign in with your new password.");
+      }
+    } catch (e) {
+      const friendly = {
+        UsernameExistsException: "An account with this email already exists. Sign in instead.",
+        InvalidPasswordException: "Password needs 8+ characters with uppercase, lowercase, a number and a symbol.",
+        CodeMismatchException: "That code is wrong. Check the newest email.",
+        ExpiredCodeException: "That code has expired. Press Resend code.",
+        LimitExceededException: "Too many attempts. Wait a few minutes and try again."
+      };
+      say(friendly[e.code] || e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  setMode("signin");
+  siteIsOn().then(on => { if (!on) say("CivicAI is currently switched OFF by the administrator.", true); }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- citizen page
+function initCitizenPage() {
+  if (!requirePage(false)) return;
+  $("category").innerHTML = options(CATEGORIES, "Other");
+  let photoKey = null, coords = {};
+
+  $("photo").addEventListener("change", async () => {
+    const file = $("photo").files[0];
+    photoKey = null;
+    $("submit-report").disabled = true;
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { toast("Photo is larger than 5 MB.", "error"); $("photo").value = ""; return; }
+    $("photo-preview").src = URL.createObjectURL(file);
+    $("photo-preview").hidden = false;
+    $("photo-text").textContent = "Uploading…";
+    $("ai-box").hidden = false;
+    $("ai-result").textContent = "Analysing photo…";
+    $("ai-labels").innerHTML = "";
+    try {
+      // 1) ask our API for a one-time upload form, 2) upload straight to S3, 3) ask the API to analyse it
+      const up = await api("/uploads", { method: "POST", body: JSON.stringify({ contentType: file.type }) });
+      const form = new FormData();
+      Object.entries(up.fields).forEach(([k, v]) => form.append(k, v));
+      form.append("file", file);
+      const s3 = await fetch(up.url, { method: "POST", body: form });
+      if (!s3.ok) throw new Error("Photo upload failed. Try a smaller photo.");
+      photoKey = up.photoKey;
+      $("photo-text").textContent = "Photo uploaded ✓ (tap to change)";
+      $("submit-report").disabled = false;
+
+      const ai = await api("/analyze", { method: "POST", body: JSON.stringify({ photoKey }) });
+      if (!ai.available) {
+        $("ai-result").textContent = "AI is not available right now. Please choose the category yourself.";
+      } else if (ai.category === "Other") {
+        $("ai-result").textContent = "AI could not match this to a category. Please choose one.";
+      } else {
+        $("ai-result").innerHTML = `Looks like <b>${esc(ai.category)}</b> (${ai.confidence}% sure) → <b>${esc(ai.department)}</b>`;
+        $("category").value = ai.category;
+      }
+      $("ai-labels").innerHTML = ai.labels.map(l => `<span class="chip">${esc(l.name)} ${l.confidence}%</span>`).join("");
+    } catch (e) {
+      $("photo-text").textContent = "📷 Tap to choose or take a photo (max 5 MB)";
+      $("ai-result").textContent = e.message;
+      toast(e.message, "error");
+    }
+  });
+
+  $("use-gps").addEventListener("click", () => {
+    if (!navigator.geolocation) { $("gps-text").textContent = "Location is not supported on this device."; return; }
+    $("gps-text").textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(
+      p => { coords = { lat: p.coords.latitude, lng: p.coords.longitude };
+             $("gps-text").textContent = `📍 ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`; },
+      () => { $("gps-text").textContent = "Could not get location (permission denied?)."; },
+      { enableHighAccuracy: true, timeout: 10000 });
+  });
+
+  $("report-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    if (!photoKey) { toast("Please upload a photo first.", "error"); return; }
+    const btn = $("submit-report");
+    btn.disabled = true;
+    try {
+      await api("/reports", { method: "POST", body: JSON.stringify({
+        photoKey, category: $("category").value, description: $("description").value,
+        location: $("location").value, ...coords }) });
+      toast("Report submitted. Thank you!", "success");
+      $("report-form").reset();
+      $("photo-preview").hidden = true; $("ai-box").hidden = true; $("gps-text").textContent = "";
+      $("photo-text").textContent = "📷 Tap to choose or take a photo (max 5 MB)";
+      photoKey = null; coords = {};
+      loadMyReports();
+    } catch (e) {
+      toast(e.message, "error");
+      btn.disabled = false;
+    }
+  });
+
+  $("refresh").addEventListener("click", loadMyReports);
+  loadMyReports();
+}
+
+function mapLink(r) {
+  return r.lat ? ` · <a href="https://www.google.com/maps?q=${esc(r.lat)},${esc(r.lng)}" target="_blank" rel="noopener">map</a>` : "";
+}
+
+async function loadMyReports() {
+  const box = $("my-reports");
+  try {
+    const { reports } = await api("/reports");
+    box.innerHTML = reports.length ? reports.map(r => `
+      <article class="report">
+        <img src="${esc(r.photoUrl)}" alt="Reported issue photo" loading="lazy">
+        <div class="report-body">
+          <div class="report-top">${statusBadge(r.status)} <span class="prio prio-${esc(r.priority).toLowerCase()}">${esc(r.priority)}</span></div>
+          <h3>${esc(r.category)}</h3>
+          <p>${esc(r.description)}</p>
+          <p class="muted">📍 ${esc(r.location)}${mapLink(r)} · ${esc(r.department)}</p>
+          <ol class="timeline">${r.history.map(h => `<li><b>${esc(h.status)}</b> · ${when(h.at)}${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ol>
+        </div>
+      </article>`).join("") : `<p class="muted">No reports yet. Your first report will appear here.</p>`;
+  } catch (e) {
+    box.innerHTML = `<p class="bad">${esc(e.message)}</p>`;
+  }
+}
+
+// ---------------------------------------------------------------- admin page
+let ALL = [];
+
+function initAdminPage() {
+  if (!requirePage(true)) return;
+  $("filter-status").innerHTML += options(STATUSES);
+  $("filter-category").innerHTML += options(CATEGORIES);
+  ["search", "filter-status", "filter-category", "filter-priority"].forEach(id => $(id).addEventListener("input", renderAdmin));
+  $("refresh").addEventListener("click", loadAdmin);
+  $("export").addEventListener("click", exportCsv);
+  initPower();
+  loadAdmin();
+}
+
+function initPower() {
+  let on = true;
+  const show = () => {
+    $("power-state").textContent = on ? "ON" : "OFF";
+    $("power-state").className = on ? "good" : "bad";
+    $("power-btn").textContent = on ? "⏻ Turn OFF" : "⏻ Turn ON";
+    $("power-btn").className = on ? "btn btn-danger" : "btn btn-success";
+  };
+  siteIsOn().then(v => { on = v; show(); $("power-btn").disabled = false; });
+  $("power-btn").addEventListener("click", async () => {
+    if (on && !confirm("Switch CivicAI OFF? Citizens will not be able to use it until you switch it ON.")) return;
+    $("power-btn").disabled = true;
+    try {
+      on = (await api("/site", { method: "PUT", body: JSON.stringify({ on: !on }) })).on;
+      show();
+      toast(on ? "CivicAI is ON." : "CivicAI is OFF.", "success");
+      loadAdmin();
+    } catch (e) { toast(e.message, "error"); }
+    finally { $("power-btn").disabled = false; }
+  });
+}
+
+async function loadAdmin() {
+  try {
+    ALL = (await api("/admin/reports")).reports;
+  } catch (e) {
+    $("admin-rows").innerHTML = `<tr><td colspan="7" class="bad">${esc(e.message)}</td></tr>`;
+    ALL = [];
+  }
+  renderStats();
+  renderAdmin();
+}
+
+function renderStats() {
+  const count = s => ALL.filter(r => r.status === s).length;
+  const high = ALL.filter(r => r.priority === "High" && !["Resolved", "Rejected"].includes(r.status)).length;
+  const aiUsed = ALL.filter(r => r.ai?.available && r.ai.category !== "Other");
+  const aiAgreed = aiUsed.filter(r => r.ai.acceptedByCitizen).length;
+  $("stats").innerHTML = [
+    ["Total", ALL.length], ["Submitted", count("Submitted")], ["In Progress", count("In Progress")],
+    ["Resolved", count("Resolved")], ["Open high priority", high],
+    ["AI accepted", aiUsed.length ? `${Math.round(100 * aiAgreed / aiUsed.length)}%` : "–"]
+  ].map(([k, v]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-k">${k}</div></div>`).join("");
+
+  const max = Math.max(1, ...CATEGORIES.map(c => ALL.filter(r => r.category === c).length));
+  $("category-bars").innerHTML = CATEGORIES.map(c => {
+    const n = ALL.filter(r => r.category === c).length;
+    return `<div class="bar"><span>${esc(c)}</span><div><i style="width:${(100 * n / max).toFixed(0)}%"></i></div><b>${n}</b></div>`;
+  }).join("");
+}
+
+function filtered() {
+  const q = $("search").value.toLowerCase(), st = $("filter-status").value,
+        cat = $("filter-category").value, pr = $("filter-priority").value;
+  return ALL.filter(r => (!st || r.status === st) && (!cat || r.category === cat) && (!pr || r.priority === pr) &&
+    (!q || [r.description, r.location, r.ownerEmail, r.ownerName, r.reportId].join(" ").toLowerCase().includes(q)));
+}
+
+function renderAdmin() {
+  const rows = filtered();
+  $("admin-rows").innerHTML = rows.length ? rows.map(r => `
+    <tr data-id="${esc(r.reportId)}">
+      <td><a href="${esc(r.photoUrl)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(r.photoUrl)}" alt="photo"></a></td>
+      <td><b>${esc(r.category)}</b><br>${esc(r.description)}<br>
+          <span class="muted">📍 ${esc(r.location)}${mapLink(r)}<br>${esc(r.ownerName || "")} ${esc(r.ownerEmail)} · ${when(r.createdAt)}</span></td>
+      <td>${r.ai?.available ? `${esc(r.ai.category)}<br><span class="muted">${r.ai.confidence}%${r.ai.acceptedByCitizen ? " ✓" : " (changed)"}</span>` : `<span class="muted">n/a</span>`}</td>
+      <td><span class="prio prio-${esc(r.priority).toLowerCase()}">${esc(r.priority)}</span></td>
+      <td><select class="dept">${options(DEPARTMENTS, r.department)}</select></td>
+      <td>${statusBadge(r.status)}</td>
+      <td class="update">
+        <select class="status">${options(STATUSES, r.status)}</select>
+        <input class="note" placeholder="Note (optional)" maxlength="500">
+        <button class="btn btn-primary btn-sm save">Save</button>
+      </td>
+    </tr>`).join("") : `<tr><td colspan="7" class="muted">No reports match.</td></tr>`;
+
+  $("admin-rows").querySelectorAll("button.save").forEach(btn => btn.addEventListener("click", async () => {
+    const tr = btn.closest("tr");
+    btn.disabled = true;
+    try {
+      const updated = await api(`/admin/reports/${encodeURIComponent(tr.dataset.id)}`, { method: "PATCH", body: JSON.stringify({
+        status: tr.querySelector(".status").value, department: tr.querySelector(".dept").value,
+        note: tr.querySelector(".note").value }) });
+      ALL = ALL.map(r => r.reportId === updated.reportId ? updated : r);
+      toast("Report updated.", "success");
+      renderStats(); renderAdmin();
+    } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+  }));
+}
+
+function exportCsv() {
+  const cols = ["reportId", "createdAt", "status", "priority", "category", "department", "description", "location",
+                "lat", "lng", "ownerName", "ownerEmail"];
+  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [cols.join(","), ...filtered().map(r => cols.map(c => cell(r[c])).join(","))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `civicai-reports-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}

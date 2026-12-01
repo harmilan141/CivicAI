@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CivicAI | Report civic issues with a photo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-page">
+  <main class="auth-layout">
+    <section class="hero">
+      <div class="logo">Civic<span>AI</span></div>
+      <h1>See a problem in your city? Snap it. Report it. Track it.</h1>
+      <p>Upload a photo of a pothole, garbage pile, water leak or broken streetlight. CivicAI uses
+         image recognition to suggest the right category and department, so your report reaches the
+         right team faster.</p>
+      <ul class="hero-points">
+        <li>📷 Photo-based reporting</li>
+        <li>🤖 AI category suggestion</li>
+        <li>📍 Location tagging</li>
+        <li>📊 Live status tracking</li>
+      </ul>
+    </section>
+
+    <section class="card auth-card">
+      <h2 id="auth-title">Sign in</h2>
+      <p id="auth-message" class="message" role="status" aria-live="polite"></p>
+
+      <form id="auth-form" novalidate>
+        <label id="name-row" hidden>Full name
+          <input id="auth-name" type="text" autocomplete="name" maxlength="80">
+        </label>
+        <label>Email
+          <input id="auth-email" type="email" autocomplete="email" required maxlength="120">
+        </label>
+        <label id="code-row" hidden>Code from your email
+          <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+        </label>
+        <label id="password-row"><span id="password-label">Password</span>
+          <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
+        </label>
+        <p id="password-hint" class="hint" hidden>At least 8 characters with uppercase, lowercase, a number and a symbol (e.g. Civic@2026).</p>
+        <button id="auth-submit" class="btn btn-primary btn-block" type="submit">Sign in</button>
+      </form>
+
+      <div class="auth-links">
+        <button type="button" class="link" id="link-signup">New here? Create an account</button>
+        <button type="button" class="link" id="link-forgot">Forgot password?</button>
+        <button type="button" class="link" id="link-resend" hidden>Resend code</button>
+        <button type="button" class="link" id="link-signin" hidden>Back to sign in</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", initAuthPage);</script>
+</body>
+</html>

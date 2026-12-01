@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CivicAI | My reports</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">Civic<span>AI</span></div>
+    <div class="who"><span id="who"></span><button id="sign-out" class="btn btn-ghost btn-sm">Sign out</button></div>
+  </header>
+
+  <main class="page two-col">
+    <section class="card">
+      <h2>Report an issue</h2>
+      <form id="report-form">
+        <label class="photo-drop" id="photo-drop">
+          <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+          <img id="photo-preview" alt="" hidden>
+          <span id="photo-text">📷 Tap to choose or take a photo (max 5 MB)</span>
+        </label>
+
+        <div id="ai-box" class="ai-box" hidden>
+          <div class="ai-title">🤖 AI suggestion</div>
+          <div id="ai-result">Analysing photo…</div>
+          <div id="ai-labels" class="chips"></div>
+        </div>
+
+        <label>Category
+          <select id="category" required></select>
+        </label>
+        <label>Describe the problem
+          <textarea id="description" rows="3" minlength="10" maxlength="1000" required
+            placeholder="e.g. Deep pothole in the middle of the road near the bus stop"></textarea>
+        </label>
+        <label>Location / landmark
+          <input id="location" type="text" minlength="3" maxlength="200" required placeholder="Street, area, landmark">
+        </label>
+        <div class="row">
+          <button type="button" id="use-gps" class="btn btn-ghost btn-sm">📍 Use my current location</button>
+          <span id="gps-text" class="hint"></span>
+        </div>
+        <button id="submit-report" class="btn btn-primary btn-block" type="submit" disabled>Submit report</button>
+      </form>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>My reports</h2>
+        <button id="refresh" class="btn btn-ghost btn-sm">↻ Refresh</button>
+      </div>
+      <div id="my-reports" class="report-list"><p class="muted">Loading…</p></div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", initCitizenPage);</script>
+</body>
+</html>

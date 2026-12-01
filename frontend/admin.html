@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CivicAI | Admin dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">Civic<span>AI</span> <small>Admin</small></div>
+    <div class="who"><span id="who"></span><button id="sign-out" class="btn btn-ghost btn-sm">Sign out</button></div>
+  </header>
+
+  <main class="page">
+    <section class="card power">
+      <div>
+        <h2>Website power: <span id="power-state">…</span></h2>
+        <p class="muted">When OFF, citizens cannot sign in or use anything, so no AWS resources are used.
+           Your data is kept, and admins can still sign in here to switch it back ON.</p>
+      </div>
+      <button id="power-btn" class="btn" disabled>…</button>
+    </section>
+
+    <section class="stats" id="stats"></section>
+
+    <section class="card">
+      <h2>Reports by category</h2>
+      <div id="category-bars" class="bars"></div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Search description, location, email…">
+        <select id="filter-status"><option value="">All statuses</option></select>
+        <select id="filter-category"><option value="">All categories</option></select>
+        <select id="filter-priority">
+          <option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option>
+        </select>
+        <button id="refresh" class="btn btn-ghost btn-sm">↻ Refresh</button>
+        <button id="export" class="btn btn-ghost btn-sm">⬇ Export CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Photo</th><th>Issue</th><th>AI</th><th>Priority</th><th>Department</th><th>Status</th><th>Update</th></tr>
+          </thead>
+          <tbody id="admin-rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script>document.addEventListener("DOMContentLoaded", initAdminPage);</script>
+</body>
+</html>
