@@ -1,6 +1,5 @@
 
 
-import hmac
 import json
 import logging
 import os
@@ -22,8 +21,6 @@ REGION = os.environ.get("AWS_REGION", "ap-south-1")
 TABLE = boto3.resource("dynamodb").Table(os.environ["REPORTS_TABLE"])
 PHOTO_BUCKET = os.environ["PHOTO_BUCKET"]
 USER_POOL_ID = os.environ["USER_POOL_ID"]
-# Secret code that turns a newly signed-up account into an admin. Empty = admin sign-up is disabled.
-ADMIN_SIGNUP_CODE = os.environ.get("ADMIN_SIGNUP_CODE", "")
 S3 = boto3.client("s3", region_name=REGION, endpoint_url=f"https://s3.{REGION}.amazonaws.com",
                   config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
 REKOGNITION = boto3.client("rekognition", region_name=REGION)
@@ -130,23 +127,11 @@ def current_user(event):
 
 
 def is_admin(user):
+    # There is one admin, added to the Cognito "admins" group by hand in AWS; the app cannot create admins.
     # Ask Cognito each time, so removing someone from the group takes effect immediately.
     pages = COGNITO.get_paginator("admin_list_groups_for_user").paginate(
         UserPoolId=USER_POOL_ID, Username=user["username"])
     return any(g["GroupName"] == "admins" for page in pages for g in page["Groups"])
-
-
-def claim_admin(body, user):
-    """Admin sign-up: a correct access code adds this account to the admins group."""
-    code = body.get("code")
-    if len(ADMIN_SIGNUP_CODE) < 8:
-        raise ApiError(403, "Admin sign-up is not enabled. Ask the project owner to add you as admin.")
-    if not isinstance(code, str) or not hmac.compare_digest(code.strip().encode(), ADMIN_SIGNUP_CODE.encode()):
-        LOG.warning("Wrong admin access code for %s", user["email"])
-        raise ApiError(403, "Wrong admin access code. Your account was created as a citizen account.")
-    COGNITO.admin_add_user_to_group(UserPoolId=USER_POOL_ID, Username=user["username"], GroupName="admins")
-    LOG.info("Admin access granted to %s", user["email"])
-    return {"admin": True}
 
 
 def require_admin(user):
@@ -320,8 +305,6 @@ def handler(event, context):
         if route == "GET /site":
             return reply(200, {"on": site_is_on()})
         user = current_user(event)
-        if route == "POST /admin/claim":
-            return reply(200, claim_admin(read_body(event), user))
         if route == "PUT /site":
             require_admin(user)
             return reply(200, set_site(read_body(event), user))

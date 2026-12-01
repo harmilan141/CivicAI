@@ -34,10 +34,6 @@
         <label id="password-row"><span id="password-label">Password</span>
           <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
         </label>
-        <label id="admin-code-row" hidden>Admin access code
-          <input id="auth-admin-code" type="password" autocomplete="off" maxlength="100">
-        </label>
-        <p id="admin-code-hint" class="hint" hidden>Ask the project owner for this code. Without it the account is created as a citizen.</p>
         <p id="password-hint" class="hint" hidden>At least 8 characters with uppercase, lowercase, a number and a symbol (e.g. Civic@2026).</p>
         <button id="auth-submit" class="btn btn-primary btn-block" type="submit">Sign in</button>
       </form>
@@ -48,6 +44,7 @@
         <button type="button" class="link" id="link-resend" hidden>Resend code</button>
         <button type="button" class="link" id="link-signin" hidden>Back to sign in</button>
       </div>
+      <p id="admin-note" class="admin-only muted" hidden>🔒 Admin access is for the project administrator only. Admin accounts cannot be created here.</p>
       <p class="auth-foot muted">📷 Snap a photo · 🤖 AI suggests the category · 📊 Track it to resolution</p>
     </section>
   </main>

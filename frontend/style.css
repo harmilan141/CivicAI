@@ -205,3 +205,5 @@ code { font-size: .82rem; background: #eef3f2; padding: .1rem .35rem; border-rad
 
 code, .badge, .prio { white-space: nowrap; }
 td select.dept { min-width: 170px; }
+
+.admin-only { font-size: .82rem; text-align: center; margin: .9rem 0 0; padding: .6rem .8rem; background: #fff7e8; border-radius: 9px; }

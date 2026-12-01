@@ -121,8 +121,6 @@ function initAuthPage() {
   if (existing) { location.replace(existing.admin ? "admin.html" : "citizen.html"); return; }
 
   let mode = "signin", portal = "citizen";
-  const CLAIM_KEY = "civicai-admin-claim";   // admin access code kept until the first sign-in after sign-up
-  const adminCode = $("auth-admin-code");
   const email = $("auth-email"), password = $("auth-password"), code = $("auth-code"), name = $("auth-name");
   const say = (msg, bad = false) => { $("auth-message").textContent = msg; $("auth-message").classList.toggle("bad", bad); };
 
@@ -139,9 +137,7 @@ function initAuthPage() {
     const m = MODES[next], admin = portal === "admin";
     const who = admin ? "Admin" : "Citizen";
     $("auth-title").textContent = ["signin", "signup"].includes(next) ? `${who} ${m.title.toLowerCase()}` : m.title;
-    $("admin-code-row").hidden = !(admin && next === "signup");
-    $("admin-code-hint").hidden = $("admin-code-row").hidden;
-    $("link-signup").textContent = admin ? "Need an admin account? Create one" : "New here? Create an account";
+    $("admin-note").hidden = !(admin && next === "signin");
     $("auth-submit").textContent = m.button;
     $("name-row").hidden = !m.name;
     $("code-row").hidden = !m.code;
@@ -150,7 +146,7 @@ function initAuthPage() {
     $("password-hint").hidden = !["signup", "reset"].includes(next);
     password.autocomplete = next === "signin" ? "current-password" : "new-password";
     email.readOnly = next === "verify" || next === "reset";
-    $("link-signup").hidden = next !== "signin";
+    $("link-signup").hidden = next !== "signin" || admin;   // there is only one admin: no admin sign-up
     $("link-forgot").hidden = next !== "signin";
     $("link-resend").hidden = !["verify", "reset"].includes(next);
     $("link-signin").hidden = next === "signin";
@@ -170,7 +166,6 @@ function initAuthPage() {
     $("tab-admin").setAttribute("aria-selected", String(next === "admin"));
     document.querySelector(".auth-card").classList.toggle("admin", next === "admin");
     email.readOnly = false;
-    adminCode.value = "";
     setMode("signin");
   }
   $("tab-citizen").onclick = () => choosePortal("citizen");
@@ -204,30 +199,8 @@ function initAuthPage() {
         try {
           let s = await signInWith(user, password.value);
           if (portal === "admin" && !s.admin) {
-            // First sign-in after admin sign-up: send the access code, then sign in again for a token with the admin group.
-            let claim = JSON.parse(sessionStorage.getItem(CLAIM_KEY) || "null");
-            if (!claim || claim.email !== user.toLowerCase()) {
-              claim = adminCode.value.trim() ? { email: user.toLowerCase(), code: adminCode.value.trim() } : null;
-            }
-            if (!claim) {
-              sessionStorage.removeItem(SESSION_KEY);
-              const pass = password.value;
-              $("admin-code-row").hidden = false;
-              $("admin-code-hint").hidden = false;
-              password.value = pass;
-              say("This account is not an admin yet. Enter the admin access code and press Sign in again, or use the Citizen tab.", true);
-              adminCode.focus();
-              return;
-            }
-            try {
-              await api("/admin/claim", { method: "POST", body: JSON.stringify({ code: claim.code }) });
-            } catch (claimError) {
-              sessionStorage.removeItem(SESSION_KEY);
-              throw claimError;
-            } finally {
-              sessionStorage.removeItem(CLAIM_KEY);
-            }
-            s = await signInWith(user, password.value);
+            sessionStorage.removeItem(SESSION_KEY);
+            throw new Error("This is not an admin account. Please use the Citizen tab.");
           }
           if (!s.admin && !(await siteIsOn())) {
             sessionStorage.removeItem(SESSION_KEY);
@@ -244,10 +217,6 @@ function initAuthPage() {
           throw e;
         }
       } else if (mode === "signup") {
-        if (portal === "admin") {
-          if (adminCode.value.trim().length < 8) throw new Error("Enter the admin access code (ask the project owner).");
-          sessionStorage.setItem(CLAIM_KEY, JSON.stringify({ email: user.toLowerCase(), code: adminCode.value.trim() }));
-        }
         const r = await cognito("SignUp", { Username: user, Password: password.value,
           UserAttributes: [{ Name: "email", Value: user }, { Name: "name", Value: name.value.trim() }] });
         const to = r.CodeDeliveryDetails?.Destination;

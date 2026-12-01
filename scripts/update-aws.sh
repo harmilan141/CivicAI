@@ -7,13 +7,13 @@
 #
 # What it does:
 #   1. uploads the latest Lambda code (infra/backend/app.py) to the civicai-api function
-#   2. sets the ADMIN_SIGNUP_CODE environment variable (asks once, keeps it afterwards)
+#   2. removes any old admin sign-up code (only the owner is admin, added by hand in Cognito)
 #   3. refreshes the Lambda role's inline policy "civicai-permissions"
 #   4. adds any missing API Gateway routes (with the Cognito JWT authorizer)
 #   5. lets the website upload photos (photo bucket CORS), writes config.js from your real
 #      resources, uploads the website and clears the CloudFront cache
 #
-# Optional overrides: AWS_REGION (default ap-southeast-2), FUNCTION_NAME, API_NAME, SITE_BUCKET, ADMIN_SIGNUP_CODE
+# Optional overrides: AWS_REGION (default ap-southeast-2), FUNCTION_NAME, API_NAME, SITE_BUCKET
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -46,18 +46,12 @@ cp infra/backend/app.py "$BUILD/$MODULE.py"
 aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$BUILD/function.zip" >/dev/null
 aws lambda wait function-updated --function-name "$FUNCTION"
 
-# ------------------------------------------------------------------ 2. admin access code
-NEW_CODE="${ADMIN_SIGNUP_CODE:-$OLD_CODE}"
-while [ "${#NEW_CODE}" -lt 8 ]; do
-  read -rsp "Choose the secret ADMIN access code (8+ characters, share only with your team): " NEW_CODE; echo
-done
-if [ "$NEW_CODE" != "$OLD_CODE" ]; then
-  step "Saving the admin access code in Lambda's environment variables"
-  ENV_JSON="$(jq -c --arg c "$NEW_CODE" '{Variables: (.Environment.Variables + {ADMIN_SIGNUP_CODE: $c})}' <<<"$CFG")"
+# ------------------------------------------------------------------ 2. single admin: no admin sign-up
+if [ -n "$OLD_CODE" ]; then
+  step "Removing the old admin sign-up code (admins are added only by hand in Cognito)"
+  ENV_JSON="$(jq -c '{Variables: (.Environment.Variables | del(.ADMIN_SIGNUP_CODE))}' <<<"$CFG")"
   aws lambda update-function-configuration --function-name "$FUNCTION" --environment "$ENV_JSON" >/dev/null
   aws lambda wait function-updated --function-name "$FUNCTION"
-else
-  echo "Admin access code already set; keeping it."
 fi
 
 # ------------------------------------------------------------------ 3. IAM permissions
@@ -74,7 +68,7 @@ POLICY="$(cat <<EOF
      "Resource": "arn:aws:s3:::$PHOTOS/uploads/*"},
     {"Sid": "AIImageLabels", "Effect": "Allow", "Action": "rekognition:DetectLabels", "Resource": "*"},
     {"Sid": "CheckAdminGroup", "Effect": "Allow",
-     "Action": ["cognito-idp:AdminListGroupsForUser", "cognito-idp:AdminAddUserToGroup"],
+     "Action": "cognito-idp:AdminListGroupsForUser",
      "Resource": "arn:aws:cognito-idp:$REGION:$ACCOUNT:userpool/$POOL"}
   ]
 }
@@ -93,7 +87,7 @@ AUTHORIZER="$(aws apigatewayv2 get-authorizers --api-id "$API_ID" --query "Items
 step "Checking API routes on $API_URL"
 EXISTING="$(aws apigatewayv2 get-routes --api-id "$API_ID" --query 'Items[].RouteKey' --output text)"
 for KEY in "GET /site" "PUT /site" "POST /uploads" "POST /analyze" "POST /reports" "GET /reports" \
-           "GET /admin/reports" "PATCH /admin/reports/{id}" "POST /admin/claim"; do
+           "GET /admin/reports" "PATCH /admin/reports/{id}"; do
   if grep -qxF "$KEY" <<<"$(tr '\t' '\n' <<<"$EXISTING")"; then continue; fi
   if [ "$KEY" = "GET /site" ]; then AUTH=(--authorization-type NONE)
   else AUTH=(--authorization-type JWT --authorizer-id "$AUTHORIZER"); fi
@@ -101,6 +95,12 @@ for KEY in "GET /site" "PUT /site" "POST /uploads" "POST /analyze" "POST /report
     --target "integrations/$INTEGRATION" "${AUTH[@]}" >/dev/null
   echo "  added route: $KEY"
 done
+# The old admin sign-up route is no longer used: delete it if it exists.
+CLAIM_ROUTE="$(aws apigatewayv2 get-routes --api-id "$API_ID" --query "Items[?RouteKey=='POST /admin/claim'].RouteId | [0]" --output text)"
+if [ "$CLAIM_ROUTE" != None ]; then
+  aws apigatewayv2 delete-route --api-id "$API_ID" --route-id "$CLAIM_ROUTE"
+  echo "  removed route: POST /admin/claim"
+fi
 # Allow every route of this API to invoke the function (harmless if it already exists).
 aws lambda add-permission --function-name "$FUNCTION" --statement-id civicai-api-all-routes \
   --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
@@ -139,4 +139,4 @@ aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" >/d
 rm -rf "$BUILD"
 
 step "Done! Open $SITE_URL and press Ctrl+F5 (the cache clears in about a minute)."
-echo "Admin sign-up: Admin tab -> 'Need an admin account? Create one' -> use your admin access code."
+echo "Admin: sign in on the Admin tab with the account you added to the Cognito 'admins' group."

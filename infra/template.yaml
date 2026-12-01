@@ -3,13 +3,6 @@ Description: >-
   CivicAI - citizens report civic problems with a photo, Amazon Rekognition suggests the
   category and department, and administrators track every report to resolution.
 
-Parameters:
-  AdminSignupCode:
-    Type: String
-    NoEcho: true
-    Default: ''
-    Description: Secret code for the Admin sign-up form (8+ characters). Leave empty to disable admin sign-up.
-
 Resources:
   # ---------------------------------------------------------------------------
   # Sign-in: Amazon Cognito user pool (email + password, email verification code)
@@ -182,7 +175,6 @@ Resources:
           REPORTS_TABLE: !Ref ReportsTable
           PHOTO_BUCKET: !Ref PhotoBucket
           USER_POOL_ID: !Ref UserPool
-          ADMIN_SIGNUP_CODE: !Ref AdminSignupCode
 
   ApiFunctionLogs:
     Type: AWS::Logs::LogGroup
@@ -219,7 +211,7 @@ Resources:
                 Action: rekognition:DetectLabels
                 Resource: '*'
               - Effect: Allow
-                Action: [cognito-idp:AdminListGroupsForUser, cognito-idp:AdminAddUserToGroup]
+                Action: cognito-idp:AdminListGroupsForUser
                 Resource: !GetAtt UserPool.Arn
 
   HttpApi:
@@ -318,15 +310,6 @@ Resources:
     Properties:
       ApiId: !Ref HttpApi
       RouteKey: PATCH /admin/reports/{id}
-      AuthorizationType: JWT
-      AuthorizerId: !Ref JwtAuthorizer
-      Target: !Sub 'integrations/${LambdaIntegration}'
-
-  RouteAdminClaim:
-    Type: AWS::ApiGatewayV2::Route
-    Properties:
-      ApiId: !Ref HttpApi
-      RouteKey: POST /admin/claim
       AuthorizationType: JWT
       AuthorizerId: !Ref JwtAuthorizer
       Target: !Sub 'integrations/${LambdaIntegration}'
