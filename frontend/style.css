@@ -5,6 +5,7 @@
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* keep hidden fields hidden even when a rule sets display */
 body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
 h1, h2, h3 { line-height: 1.25; margin: 0 0 .6rem; }
 h2 { font-size: 1.2rem; }
@@ -45,6 +46,7 @@ input[readonly] { background: #f1f4f4; }
 .auth-card { max-width: 420px; width: 100%; justify-self: center; }
 .auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: .8rem; }
 .message { min-height: 1.2rem; font-size: .9rem; }
+.admin-note { margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
 
 /* app pages */
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: .8rem 1.5rem;
