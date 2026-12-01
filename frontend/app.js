@@ -394,18 +394,31 @@ async function loadMyReports() {
   }
 }
 
-// ---------------------------------------------------------------- admin page
+// ---------------------------------------------------------------- admin console
 let ALL = [];
+const PALETTE = ["#0f766e", "#f59e0b", "#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#64748b"];
 
 function initAdminPage() {
   if (!requirePage(true)) return;
   $("filter-status").innerHTML += options(STATUSES);
   $("filter-category").innerHTML += options(CATEGORIES);
-  ["search", "filter-status", "filter-category", "filter-priority"].forEach(id => $(id).addEventListener("input", renderAdmin));
+  $("filter-department").innerHTML += options(DEPARTMENTS);
+  ["search", "filter-status", "filter-category", "filter-department", "filter-priority"]
+    .forEach(id => $(id).addEventListener("input", renderComplaints));
   $("refresh").addEventListener("click", loadAdmin);
   $("export").addEventListener("click", exportCsv);
+  window.addEventListener("hashchange", showView);
+  showView();
   initPower();
   loadAdmin();
+}
+
+function showView() {
+  const wanted = location.hash.slice(1);
+  const view = ["dashboard", "complaints", "analytics"].includes(wanted) ? wanted : "dashboard";
+  document.querySelectorAll(".view").forEach(v => { v.hidden = v.id !== `view-${view}`; });
+  document.querySelectorAll(".side-nav a").forEach(a => a.classList.toggle("active", a.dataset.view === view));
+  if (view === "analytics") renderAnalytics();
 }
 
 function initPower() {
@@ -415,6 +428,8 @@ function initPower() {
     $("power-state").className = on ? "good" : "bad";
     $("power-btn").textContent = on ? "⏻ Turn OFF" : "⏻ Turn ON";
     $("power-btn").className = on ? "btn btn-danger" : "btn btn-success";
+    $("site-pill").textContent = on ? "● Site ON" : "● Site OFF";
+    $("site-pill").className = on ? "pill pill-on" : "pill pill-off";
   };
   siteIsOn().then(v => { on = v; show(); $("power-btn").disabled = false; });
   $("power-btn").addEventListener("click", async () => {
@@ -434,42 +449,54 @@ async function loadAdmin() {
   try {
     ALL = (await api("/admin/reports")).reports;
   } catch (e) {
-    $("admin-rows").innerHTML = `<tr><td colspan="7" class="bad">${esc(e.message)}</td></tr>`;
     ALL = [];
+    $("admin-rows").innerHTML = `<tr><td colspan="8" class="bad">${esc(e.message)}</td></tr>`;
+    $("recent-rows").innerHTML = `<tr><td colspan="6" class="bad">${esc(e.message)}</td></tr>`;
   }
-  renderStats();
-  renderAdmin();
+  renderDashboard();
+  renderComplaints();
+  if (!$("view-analytics").hidden) renderAnalytics();
 }
 
-function renderStats() {
-  const count = s => ALL.filter(r => r.status === s).length;
-  const high = ALL.filter(r => r.priority === "High" && !["Resolved", "Rejected"].includes(r.status)).length;
+const statCard = (value, label, cls = "") =>
+  `<div class="stat ${cls}"><div class="stat-v">${value}</div><div class="stat-k">${label}</div></div>`;
+const isOpen = r => !["Resolved", "Rejected"].includes(r.status);
+const shortId = id => esc(String(id).slice(0, 8));
+
+function renderDashboard() {
   const aiUsed = ALL.filter(r => r.ai?.available && r.ai.category !== "Other");
   const aiAgreed = aiUsed.filter(r => r.ai.acceptedByCitizen).length;
   $("stats").innerHTML = [
-    ["Total", ALL.length], ["Submitted", count("Submitted")], ["In Progress", count("In Progress")],
-    ["Resolved", count("Resolved")], ["Open high priority", high],
-    ["AI accepted", aiUsed.length ? `${Math.round(100 * aiAgreed / aiUsed.length)}%` : "–"]
-  ].map(([k, v]) => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-k">${k}</div></div>`).join("");
-
-  const max = Math.max(1, ...CATEGORIES.map(c => ALL.filter(r => r.category === c).length));
-  $("category-bars").innerHTML = CATEGORIES.map(c => {
-    const n = ALL.filter(r => r.category === c).length;
-    return `<div class="bar"><span>${esc(c)}</span><div><i style="width:${(100 * n / max).toFixed(0)}%"></i></div><b>${n}</b></div>`;
-  }).join("");
+    statCard(ALL.length, "Total reports"),
+    statCard(ALL.filter(isOpen).length, "Open"),
+    statCard(ALL.filter(r => r.priority === "High" && isOpen(r)).length, "Open high priority", "warn"),
+    statCard(ALL.filter(r => r.status === "Resolved").length, "Resolved", "ok"),
+    statCard(aiUsed.length ? `${Math.round(100 * aiAgreed / aiUsed.length)}%` : "–", "AI suggestion accepted")
+  ].join("");
+  const recent = ALL.slice(0, 5);
+  $("recent-rows").innerHTML = recent.length ? recent.map(r => `
+    <tr><td><img class="thumb sm" src="${esc(r.photoUrl)}" alt="photo"></td><td>${esc(r.category)}</td>
+        <td>${esc(r.location)}</td><td><span class="prio prio-${esc(r.priority).toLowerCase()}">${esc(r.priority)}</span></td>
+        <td>${when(r.createdAt)}</td><td>${statusBadge(r.status)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="muted">No reports yet.</td></tr>`;
 }
 
 function filtered() {
-  const q = $("search").value.toLowerCase(), st = $("filter-status").value,
-        cat = $("filter-category").value, pr = $("filter-priority").value;
-  return ALL.filter(r => (!st || r.status === st) && (!cat || r.category === cat) && (!pr || r.priority === pr) &&
+  const q = $("search").value.toLowerCase(), st = $("filter-status").value, cat = $("filter-category").value,
+        dep = $("filter-department").value, pr = $("filter-priority").value;
+  return ALL.filter(r => (!st || r.status === st) && (!cat || r.category === cat) && (!dep || r.department === dep) &&
+    (!pr || r.priority === pr) &&
     (!q || [r.description, r.location, r.ownerEmail, r.ownerName, r.reportId].join(" ").toLowerCase().includes(q)));
 }
 
-function renderAdmin() {
+function renderComplaints() {
+  $("status-cards").innerHTML = [statCard(ALL.length, "Total"),
+    ...STATUSES.map(s => statCard(ALL.filter(r => r.status === s).length, s))].join("");
   const rows = filtered();
+  $("shown-count").textContent = `${rows.length} shown`;
   $("admin-rows").innerHTML = rows.length ? rows.map(r => `
     <tr data-id="${esc(r.reportId)}">
+      <td><code title="${esc(r.reportId)}">${shortId(r.reportId)}</code></td>
       <td><a href="${esc(r.photoUrl)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(r.photoUrl)}" alt="photo"></a></td>
       <td><b>${esc(r.category)}</b><br>${esc(r.description)}<br>
           <span class="muted">📍 ${esc(r.location)}${mapLink(r)}<br>${esc(r.ownerName || "")} ${esc(r.ownerEmail)} · ${when(r.createdAt)}</span></td>
@@ -482,7 +509,7 @@ function renderAdmin() {
         <input class="note" placeholder="Note (optional)" maxlength="500">
         <button class="btn btn-primary btn-sm save">Save</button>
       </td>
-    </tr>`).join("") : `<tr><td colspan="7" class="muted">No reports match.</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="8" class="muted">No reports match.</td></tr>`;
 
   $("admin-rows").querySelectorAll("button.save").forEach(btn => btn.addEventListener("click", async () => {
     const tr = btn.closest("tr");
@@ -493,9 +520,92 @@ function renderAdmin() {
         note: tr.querySelector(".note").value }) });
       ALL = ALL.map(r => r.reportId === updated.reportId ? updated : r);
       toast("Report updated.", "success");
-      renderStats(); renderAdmin();
+      renderDashboard(); renderComplaints();
     } catch (e) { toast(e.message, "error"); btn.disabled = false; }
   }));
+}
+
+// ---------------------------------------------------------------- analytics (hand-drawn SVG, no libraries)
+function resolvedAt(r) {
+  const h = (r.history || []).filter(x => x.status === "Resolved");
+  return h.length ? h[h.length - 1].at : null;
+}
+
+function renderAnalytics() {
+  const resolved = ALL.filter(r => r.status === "Resolved");
+  const hours = resolved.map(r => (Date.parse(resolvedAt(r)) - Date.parse(r.createdAt)) / 36e5).filter(h => h >= 0);
+  const avg = hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : null;
+  const avgText = avg === null ? "–" : avg < 48 ? `${avg.toFixed(1)} h` : `${(avg / 24).toFixed(1)} days`;
+  $("kpis").innerHTML = [
+    statCard(ALL.length ? `${Math.round(100 * resolved.length / ALL.length)}%` : "–", "Resolution rate", "ok"),
+    statCard(avgText, "Avg. time to resolve"),
+    statCard(ALL.filter(isOpen).length, "Open reports"),
+    statCard(ALL.filter(r => r.status === "Submitted").length, "Awaiting review", "warn")
+  ].join("");
+  if (!ALL.length) {
+    ["chart-category", "chart-trend", "chart-dept"].forEach(id => { $(id).innerHTML = `<p class="muted">No reports yet.</p>`; });
+    return;
+  }
+  drawDonut(); drawTrend(); drawDepartments();
+}
+
+function drawDonut() {
+  const parts = CATEGORIES.map((c, i) => ({ c, n: ALL.filter(r => r.category === c).length, color: PALETTE[i] }))
+    .filter(p => p.n > 0);
+  const total = parts.reduce((a, p) => a + p.n, 0), cx = 110, cy = 110, R = 90, r = 56;
+  const pt = (rad, a) => `${(cx + rad * Math.cos(a)).toFixed(2)} ${(cy + rad * Math.sin(a)).toFixed(2)}`;
+  let angle = -Math.PI / 2, arcs = "";
+  for (const p of parts) {
+    const sweep = (p.n / total) * Math.PI * 2, end = angle + sweep - (parts.length > 1 ? 0.02 : 0);
+    const big = sweep > Math.PI ? 1 : 0;
+    arcs += parts.length === 1
+      ? `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="${p.color}" stroke-width="${R - r}"/>`
+      : `<path d="M${pt(R, angle)} A${R} ${R} 0 ${big} 1 ${pt(R, end)} L${pt(r, end)} A${r} ${r} 0 ${big} 0 ${pt(r, angle)}Z" fill="${p.color}"><title>${esc(p.c)}: ${p.n}</title></path>`;
+    angle += sweep;
+  }
+  const legend = parts.map(p =>
+    `<li><i style="background:${p.color}"></i>${esc(p.c)}<b>${p.n} · ${Math.round(100 * p.n / total)}%</b></li>`).join("");
+  $("chart-category").innerHTML = `<div class="donut-wrap">
+    <svg viewBox="0 0 220 220" class="donut" role="img" aria-label="Reports by category">${arcs}
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" class="donut-n">${total}</text>
+      <text x="${cx}" y="${cy + 18}" text-anchor="middle" class="donut-l">reports</text></svg>
+    <ul class="legend">${legend}</ul></div>`;
+}
+
+function drawTrend() {
+  const month = iso => iso.slice(0, 7);
+  const months = [...new Set([...ALL.map(r => month(r.createdAt)),
+                              ...ALL.map(resolvedAt).filter(Boolean).map(month)])].sort();
+  const sub = months.map(m => ALL.filter(r => month(r.createdAt) === m).length);
+  const res = months.map(m => ALL.filter(r => resolvedAt(r) && month(resolvedAt(r)) === m).length);
+  const W = 460, H = 230, L = 36, B = 196, T = 16, R = 444;
+  const step = Math.ceil(Math.max(2, ...sub, ...res) / 4), top = step * 4;
+  const X = i => months.length === 1 ? (L + R) / 2 : L + i * (R - L) / (months.length - 1);
+  const Y = v => B - (v / top) * (B - T);
+  let grid = "";
+  for (let v = 0; v <= top; v += step) {
+    grid += `<line x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>` +
+            `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="tick">${v}</text>`;
+  }
+  const line = (vals, cls) => `<polyline points="${vals.map((v, i) => `${X(i)},${Y(v)}`).join(" ")}" class="${cls}"/>` +
+    vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="4" class="${cls}-dot"><title>${v}</title></circle>`).join("");
+  const anchor = i => months.length > 1 && i === 0 ? "start" : months.length > 1 && i === months.length - 1 ? "end" : "middle";
+  const labels = months.map((m, i) => `<text x="${X(i)}" y="${B + 20}" text-anchor="${anchor(i)}" class="tick">${m}</text>`).join("");
+  $("chart-trend").innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="trend" role="img" aria-label="Reports submitted and resolved per month">
+    ${grid}<line x1="${L}" x2="${L}" y1="${T}" y2="${B}" class="axis"/>${line(sub, "l-sub")}${line(res, "l-res")}${labels}</svg>
+    <div class="legend-row"><span><i class="k-sub"></i>Submitted</span><span><i class="k-res"></i>Resolved</span></div>`;
+}
+
+function drawDepartments() {
+  const rows = DEPARTMENTS.map(d => ({ d, open: ALL.filter(r => r.department === d && isOpen(r)).length,
+    done: ALL.filter(r => r.department === d && !isOpen(r)).length }))
+    .filter(x => x.open + x.done > 0).sort((a, b) => (b.open + b.done) - (a.open + a.done));
+  const max = Math.max(1, ...rows.map(x => x.open + x.done));
+  $("chart-dept").innerHTML = rows.map(x => `
+    <div class="hbar"><span>${esc(x.d)}</span>
+      <div class="hbar-track"><i class="h-open" style="width:${100 * x.open / max}%"></i><i class="h-done" style="width:${100 * x.done / max}%"></i></div>
+      <b>${x.open + x.done}</b></div>`).join("") +
+    `<div class="legend-row"><span><i class="k-open"></i>Open</span><span><i class="k-done"></i>Resolved / rejected</span></div>`;
 }
 
 function exportCsv() {

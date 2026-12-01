@@ -7,22 +7,13 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="auth-page">
-  <main class="auth-layout">
-    <section class="hero">
-      <div class="logo">Civic<span>AI</span></div>
-      <h1>See a problem in your city? Snap it. Report it. Track it.</h1>
-      <p>Upload a photo of a pothole, garbage pile, water leak or broken streetlight. CivicAI uses
-         image recognition to suggest the right category and department, so your report reaches the
-         right team faster.</p>
-      <ul class="hero-points">
-        <li>📷 Photo-based reporting</li>
-        <li>🤖 AI category suggestion</li>
-        <li>📍 Location tagging</li>
-        <li>📊 Live status tracking</li>
-      </ul>
-    </section>
-
+  <main class="auth-center">
     <section class="card auth-card">
+      <div class="auth-brand">
+        <span class="mark big">C</span>
+        <div class="logo">Civic<span>AI</span></div>
+        <p class="muted">AI-assisted civic issue reporting &amp; tracking</p>
+      </div>
       <div class="portal-tabs" role="tablist" aria-label="Choose portal">
         <button type="button" role="tab" id="tab-citizen" class="portal-tab" aria-selected="true">👤 Citizen</button>
         <button type="button" role="tab" id="tab-admin" class="portal-tab" aria-selected="false">🛠️ Admin</button>
@@ -57,6 +48,7 @@
         <button type="button" class="link" id="link-resend" hidden>Resend code</button>
         <button type="button" class="link" id="link-signin" hidden>Back to sign in</button>
       </div>
+      <p class="auth-foot muted">📷 Snap a photo · 🤖 AI suggests the category · 📊 Track it to resolution</p>
     </section>
   </main>
 
