@@ -64,6 +64,18 @@ docs/              AWS-SETUP-GUIDE.md (manual console setup), VIVA-NOTES.md
   ```
   Remove everything later with `bash scripts/destroy.sh`.
 
+### Updating a setup you built by hand
+
+After changing code on GitHub, open **AWS CloudShell** in the region you used (e.g. Sydney `ap-southeast-2`) and run:
+
+```bash
+git clone https://github.com/harmilan141/CivicAI.git   # first time only
+cd CivicAI && git pull && bash scripts/update-aws.sh
+```
+
+It uploads the latest Lambda code, sets the admin access code, refreshes the Lambda permissions,
+adds missing API routes, writes `config.js` from your real resources and re-uploads the website.
+
 ## API
 
 | Method & path | Access | Purpose |
