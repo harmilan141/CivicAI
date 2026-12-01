@@ -10,7 +10,8 @@
 #   2. sets the ADMIN_SIGNUP_CODE environment variable (asks once, keeps it afterwards)
 #   3. refreshes the Lambda role's inline policy "civicai-permissions"
 #   4. adds any missing API Gateway routes (with the Cognito JWT authorizer)
-#   5. writes config.js from your real resources, uploads the website, clears the CloudFront cache
+#   5. lets the website upload photos (photo bucket CORS), writes config.js from your real
+#      resources, uploads the website and clears the CloudFront cache
 #
 # Optional overrides: AWS_REGION (default ap-southeast-2), FUNCTION_NAME, API_NAME, SITE_BUCKET, ADMIN_SIGNUP_CODE
 set -euo pipefail
@@ -122,6 +123,9 @@ fi
 DIST_ID="$(jq -r .id <<<"$DIST")"
 SITE_URL="https://$(jq -r .domain <<<"$DIST")"
 SITE_BUCKET="$(jq -r '.origin | split(".s3")[0]' <<<"$DIST")"
+
+step "Allowing $SITE_URL to upload photos to s3://$PHOTOS (CORS)"
+aws s3api put-bucket-cors --bucket "$PHOTOS" --cors-configuration   "{\"CORSRules\":[{\"AllowedOrigins\":[\"$SITE_URL\"],\"AllowedMethods\":[\"POST\",\"GET\"],\"AllowedHeaders\":[\"*\"],\"MaxAgeSeconds\":3000}]}"
 
 step "Uploading website to s3://$SITE_BUCKET"
 mkdir -p "$BUILD/site"

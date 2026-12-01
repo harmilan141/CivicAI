@@ -307,8 +307,13 @@ function initCitizenPage() {
       const form = new FormData();
       Object.entries(up.fields).forEach(([k, v]) => form.append(k, v));
       form.append("file", file);
-      const s3 = await fetch(up.url, { method: "POST", body: form });
-      if (!s3.ok) throw new Error("Photo upload failed. Try a smaller photo.");
+      let s3;
+      try {
+        s3 = await fetch(up.url, { method: "POST", body: form });
+      } catch {
+        throw new Error("Photo upload was blocked by the storage bucket (its CORS setting must allow this website).");
+      }
+      if (!s3.ok) throw new Error("Photo upload failed. Use a JPG/PNG photo under 5 MB.");
       photoKey = up.photoKey;
       $("photo-text").textContent = "Photo uploaded ✓ (tap to change)";
       $("submit-report").disabled = false;
